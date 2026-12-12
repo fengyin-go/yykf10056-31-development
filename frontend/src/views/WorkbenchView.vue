@@ -91,6 +91,8 @@
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
 
+    <slot name="extra"></slot>
+
     <div v-if="crossLinks.length" class="cross-module">
       <h3>跨模块联动</h3>
       <div class="cross-grid">

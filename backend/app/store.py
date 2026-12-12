@@ -15,6 +15,8 @@ class Store:
         self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
+        # 事务内被联动修改的其他模块记录（同一 list 引用，随主模块一起提交）。
+        self._pending: dict[str, list] = {}
         with closing(self.connect()) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
@@ -36,13 +38,22 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             records = self.read(db, module)
             token = self.active.set((db, module, records))
+            self._pending = {}
             try:
                 yield
+                # 同一事务内通过 rows() 读取并修改的其他模块（如处置联完工回填
+                # 耕耘记录、回写笔记链接）也要一并落库，否则改动会随连接关闭丢失。
+                for name, module_records in self._pending.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(module_records, ensure_ascii=False), name),
+                    )
                 db.execute(
                     "UPDATE modules SET records=? WHERE name=?",
                     (json.dumps(records, ensure_ascii=False), module),
                 )
             finally:
+                self._pending = {}
                 self.active.reset(token)
 
     @staticmethod
@@ -59,7 +70,12 @@ class Store:
         active = self.active.get()
         if active:
             db, current, records = active
-            return records if module == current else self.read(db, module)
+            if module == current:
+                return records
+            # 联动模块在本事务首次访问时载入并登记，修改同一 list 引用即可随事务提交。
+            if module not in self._pending:
+                self._pending[module] = self.read(db, module)
+            return self._pending[module]
         with closing(self.connect()) as db:
             return self.read(db, module)
 

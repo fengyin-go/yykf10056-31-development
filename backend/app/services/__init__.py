@@ -18,6 +18,8 @@ from app.services.quality import QualityService
 from app.services.change import ChangeService
 from app.services.progress import ProgressService
 from app.services.note import NoteService
+from app.services.crew import CrewService
+from app.services.disposal import DisposalService
 from app.services.handover import HandoverService
 from app.services.seasonplan import SeasonplanService
 from app.services.cropyield import CropyieldService
@@ -40,6 +42,8 @@ SERVICES: dict[str, BaseModuleService] = {
     "change": ChangeService(),
     "progress": ProgressService(),
     "note": NoteService(),
+    "crew": CrewService(),
+    "disposal": DisposalService(),
     "handover": HandoverService(),
     "seasonplan": SeasonplanService(),
     "cropyield": CropyieldService(),

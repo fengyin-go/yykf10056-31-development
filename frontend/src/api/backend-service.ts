@@ -1,6 +1,14 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type {
+  ActionResult,
+  ClaimEntry,
+  CrewBoard,
+  EntryRow,
+  IssueResult,
+  OverviewResult,
+  PageResult,
+} from '@/data/types'
 
 export { moduleMeta }
 
@@ -114,4 +122,79 @@ export const CROSS_MODULE_MAP: Record<string, Array<{ label: string; endpoint: s
     { label: '计划阻塞检查', endpoint: 'change-hold-plan' },
     { label: '全模块看板', endpoint: 'progress-dashboard' },
   ],
+}
+
+// ---- 耕耘处置联链路 ----
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const response = await request(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return (await response.json()) as T
+}
+
+/** 农技员从笔记标注的沟段签出处置联。 */
+export function issueDisposalOrder(payload: {
+  来源笔记: number
+  沟编号: string
+  起始米: number
+  截止米: number
+  指派班组: string
+  田块编号?: string
+  备注说明?: string
+}): Promise<IssueResult> {
+  return postJson('/api/disposal/issue', payload)
+}
+
+/** 受领入口：回到某笔笔记，查看被哪些未完结联阻塞、无争议分段是哪些。 */
+export async function fetchClaimEntry(noteId: number): Promise<ClaimEntry> {
+  const response = await request(`/api/disposal/claim-entry/${noteId}`)
+  if (!response.ok) throw new Error('受领入口读取失败')
+  return (await response.json()) as ClaimEntry
+}
+
+/** 持联班组受领现场任务。 */
+export function acceptDisposalOrder(
+  orderId: number,
+  班组编号: string,
+): Promise<ActionResult & { entry?: EntryRow }> {
+  return postJson(`/api/disposal/${orderId}/accept`, { 班组编号 })
+}
+
+/** 持联班组报完工实测，回填耕耘记录；重复提交由后端幂等处理。 */
+export function completeDisposalOrder(
+  orderId: number,
+  payload: {
+    班组编号: string
+    实测起始米: number
+    实测截止米: number
+    完工证据: string
+    幂等键?: string
+  },
+): Promise<ActionResult & { duplicate?: boolean; tillage_id?: number; entry?: EntryRow }> {
+  return postJson(`/api/disposal/${orderId}/complete`, payload)
+}
+
+/** 耕耘台：班组只实办自己持有的联，其余联只读查看进度。 */
+export function fetchCrewBoard(班组编号: string): Promise<CrewBoard> {
+  return postJson('/api/disposal/crew-board', { 班组编号 })
+}
+
+/** 同田同沟重合观察归并视图。 */
+export async function fetchMergedObservations(
+  田块编号?: string,
+): Promise<{
+  groups: Array<{
+    田块编号: string
+    沟编号: string
+    观察笔数: number
+    笔记: EntryRow[]
+    归并区间: [number, number][]
+  }>
+}> {
+  const query = 田块编号 ? `?${new URLSearchParams({ 田块编号 })}` : ''
+  const response = await request(`/api/disposal/merged-observations${query}`)
+  if (!response.ok) throw new Error('重合观察归并读取失败')
+  return await response.json()
 }
